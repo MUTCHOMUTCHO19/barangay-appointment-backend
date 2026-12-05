@@ -45,14 +45,27 @@ load_dotenv(
     encoding="utf-8-sig"
 )
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+from urllib.parse import quote_plus
+
+DB_HOST = os.getenv("DB_HOST")
+DB_PORT = os.getenv("DB_PORT", "4000")
+DB_USERNAME = os.getenv("DB_USERNAME")
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_DATABASE = os.getenv("DB_DATABASE", "barangay_appointment")
+
+DATABASE_URL = (
+    f"mysql+asyncmy://{quote_plus(DB_USERNAME)}:"
+    f"{quote_plus(DB_PASSWORD)}@{DB_HOST}:{DB_PORT}/{DB_DATABASE}"
+    if all([DB_HOST, DB_USERNAME, DB_PASSWORD])
+    else os.getenv("DATABASE_URL")
+)
 
 admin_name = os.getenv("ADMIN_FULL_NAME")
 admin_email = os.getenv("ADMIN_EMAIL")
 admin_password = os.getenv("ADMIN_PASSWORD")
 
 if not DATABASE_URL:
-    raise ValueError("DATABASE_URL is missing from .env")
+    raise ValueError("Database configuration is missing from environment variables")
 
 engine = create_async_engine(
     DATABASE_URL,
@@ -60,6 +73,7 @@ engine = create_async_engine(
     connect_args={"ssl": True},
     pool_pre_ping=True
 )
+
 
 
 
