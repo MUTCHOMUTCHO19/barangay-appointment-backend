@@ -43,6 +43,11 @@ async def create_appointment(
 
     if result == "RESIDENT_NOT_FOUND":
         raise HTTPException(status_code=404, detail="Resident not found")
+    if result == "DUPLICATE_BOOKING":
+        raise HTTPException(
+        status_code=409,
+        detail="You have already booked this service on this schedule."
+    )
     if result == "RESIDENT_INACTIVE":
         raise HTTPException(status_code=400, detail="Resident account is inactive")
     if result == "SERVICE_NOT_FOUND":

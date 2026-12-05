@@ -495,36 +495,56 @@ async def insert_appointment(
     schedule_id,
     remarks=None
 ):
-
     async with SessionLocal() as session:
-       
+
         resident = await session.get(User, resident_id)
+
         if resident is None or resident.role != "resident":
             return "RESIDENT_NOT_FOUND"
+
         if not resident.is_active:
             return "RESIDENT_INACTIVE"
 
         service = await session.get(Service, service_id)
+
         if service is None or not service.is_active:
             return "SERVICE_NOT_FOUND"
 
-
         schedule = await session.get(Schedule, schedule_id)
+
         if schedule is None:
             return "SCHEDULE_NOT_FOUND"
+
         if not schedule.is_available:
             return "SCHEDULE_NOT_AVAILABLE"
 
+        # CHECK DUPLICATE BOOKING
+        duplicate_statement = select(Appointment).where(
+            Appointment.resident_id == resident_id,
+            Appointment.service_id == service_id,
+            Appointment.schedule_id == schedule_id,
+            Appointment.status.notin_(["cancelled", "rejected"])
+        )
+
+        duplicate = await session.scalar(duplicate_statement)
+
+        if duplicate:
+            return "DUPLICATE_BOOKING"
+
+        # CHECK SCHEDULE CAPACITY
         statement = select(func.count()).select_from(
             Appointment
         ).where(
             Appointment.schedule_id == schedule_id,
             Appointment.status.notin_(["cancelled", "rejected"])
         )
+
         appointment_count = await session.scalar(statement)
+
         if appointment_count >= schedule.max_appointments:
             return "SCHEDULE_FULL"
 
+        # CREATE APPOINTMENT
         appointment = Appointment(
             resident_id=resident_id,
             service_id=service_id,
@@ -537,6 +557,7 @@ async def insert_appointment(
 
         await session.commit()
         await session.refresh(appointment)
+
         return appointment
 
 async def get_appointments():
