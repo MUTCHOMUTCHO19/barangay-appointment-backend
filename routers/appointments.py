@@ -23,9 +23,6 @@ router = APIRouter(
     tags=["Appointments"]
 )
 
-
-# CREATE APPOINTMENT - RESIDENT ONLY
-
 @router.post("", status_code=201)
 async def create_appointment(
     appointment: Appointment,
@@ -63,7 +60,6 @@ async def create_appointment(
     }
 
 
-# GET ALL APPOINTMENTS - SEARCH, FILTER, PAGINATION
 @router.get("", response_model=AppointmentListResponse)
 async def get_all_appointments(
     skip: int = Query(0, ge=0),
@@ -78,7 +74,6 @@ async def get_all_appointments(
     statement = select(AppointmentModel)
     count_statement = select(func.count()).select_from(AppointmentModel)
 
-    # RESIDENT CAN ONLY VIEW OWN APPOINTMENTS
     if current_user.role != "admin":
         statement = statement.where(
             AppointmentModel.resident_id == current_user.id
@@ -87,7 +82,6 @@ async def get_all_appointments(
             AppointmentModel.resident_id == current_user.id
         )
 
-    # FILTER BY RESIDENT - ADMIN ONLY
     elif resident_id is not None:
         statement = statement.where(
             AppointmentModel.resident_id == resident_id
@@ -96,7 +90,6 @@ async def get_all_appointments(
             AppointmentModel.resident_id == resident_id
         )
 
-    # FILTER BY SERVICE
     if service_id is not None:
         statement = statement.where(
             AppointmentModel.service_id == service_id
@@ -105,7 +98,6 @@ async def get_all_appointments(
             AppointmentModel.service_id == service_id
         )
 
-    # FILTER BY SCHEDULE
     if schedule_id is not None:
         statement = statement.where(
             AppointmentModel.schedule_id == schedule_id
@@ -114,7 +106,6 @@ async def get_all_appointments(
             AppointmentModel.schedule_id == schedule_id
         )
 
-    # FILTER BY STATUS
     if status:
         statement = statement.where(
             AppointmentModel.status == status
@@ -126,8 +117,11 @@ async def get_all_appointments(
     total = await db.scalar(count_statement)
 
     result = await db.scalars(
-        statement.order_by(AppointmentModel.id).offset(skip).limit(limit)
-    )
+    statement.order_by(AppointmentModel.id.desc())
+    .offset(skip)
+    .limit(limit)
+)
+    
 
     appointments = result.all()
 
@@ -139,7 +133,6 @@ async def get_all_appointments(
     }
 
 
-# GET APPOINTMENT BY ID - OWNER OR ADMIN
 @router.get("/{appointment_id}", response_model=AppointmentResponse)
 async def get_appointment_by_id(
     appointment_id: int,
@@ -164,8 +157,6 @@ async def get_appointment_by_id(
 
     return appointment
 
-
-# UPDATE APPOINTMENT - ADMIN ONLY
 
 @router.put("/{appointment_id}")
 async def edit_appointment(
@@ -192,7 +183,6 @@ async def edit_appointment(
     }
 
 
-# DELETE APPOINTMENT - ADMIN ONLY
 
 @router.delete("/{appointment_id}")
 async def remove_appointment(
