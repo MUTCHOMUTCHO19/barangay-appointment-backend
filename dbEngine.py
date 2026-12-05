@@ -36,7 +36,6 @@ from sqlalchemy.ext.asyncio import (
 )
 
 
-# DATABASE CONNECTION
 
 env_path = Path(__file__).resolve().parent / ".env"
 
@@ -57,17 +56,17 @@ if not DATABASE_URL:
 
 engine = create_async_engine(
     DATABASE_URL,
-    echo=False
+    echo=False,
+    connect_args={"ssl": True},
+    pool_pre_ping=True
 )
 
 
-# BASE CLASS
 
 class Base(DeclarativeBase):
     pass
 
 
-# SESSION
 
 SessionLocal = async_sessionmaker(
     bind=engine,
@@ -75,8 +74,6 @@ SessionLocal = async_sessionmaker(
     expire_on_commit=False
 )
 
-
-# USER TABLE
 
 class User(Base):
     __tablename__ = "users"
@@ -86,30 +83,24 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column( String(255), nullable=False )
     role: Mapped[str] = mapped_column( String(20), default="resident", nullable=False )
     is_active: Mapped[bool] = mapped_column( Boolean, default=True, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        server_default=func.now()
-    )
-
-    # USER RELATIONSHIPS
+    created_at: Mapped[datetime] = mapped_column( DateTime,server_default=func.now() )
+    
     schedules: Mapped[list["Schedule"]] = relationship(back_populates="official")
     appointments: Mapped[list["Appointment"]] = relationship(back_populates="resident")
     notifications: Mapped[list["Notification"]] = relationship(back_populates="user")
     api_keys: Mapped[list["APIKey"]] = relationship(back_populates="user")
     sessions: Mapped[list["UserSession"]] = relationship(back_populates="user") 
-# SERVICE TABLE
 
 class Service(Base):
     __tablename__ = "services"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True  )
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
-    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column( DateTime, server_default=func.now())
 
     appointments: Mapped[list["Appointment"]] = relationship(back_populates="service")
-# SCHEDULE TABLE
 
 class Schedule(Base):
     __tablename__ = "schedules"
@@ -122,12 +113,10 @@ class Schedule(Base):
     max_appointments: Mapped[int] = mapped_column( Integer, default=10, nullable=False)
     is_available: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False )
 
-        # SCHEDULE RELATIONSHIPS
     official: Mapped["User"] = relationship(back_populates="schedules")
     appointments: Mapped[list["Appointment"]] = relationship(back_populates="schedule")
 
 
-# APPOINTMENT TABLE
 
 class Appointment(Base):
     __tablename__ = "appointments"
@@ -137,7 +126,7 @@ class Appointment(Base):
     service_id: Mapped[int] = mapped_column( ForeignKey("services.id"), nullable=False)
     schedule_id: Mapped[int] = mapped_column(  ForeignKey("schedules.id"), nullable=False )
     status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
-    remarks: Mapped[str | None] = mapped_column( String(255), nullable=True)
+    remarks: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(  DateTime, server_default=func.now() )
     updated_at: Mapped[datetime] = mapped_column( DateTime, server_default=func.now(), onupdate=func.now() )
         # APPOINTMENT RELATIONSHIPS
@@ -146,23 +135,18 @@ class Appointment(Base):
     schedule: Mapped["Schedule"] = relationship(back_populates="appointments")
     notifications: Mapped[list["Notification"]] = relationship(back_populates="appointment")
 
-
-# NOTIFICATION TABLE
-
 class Notification(Base):
     __tablename__ = "notifications"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     appointment_id: Mapped[int | None] = mapped_column(ForeignKey("appointments.id"), nullable=True)
-    message: Mapped[str] = mapped_column(String(255), nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    # NOTIFICATION RELATIONSHIPS
     user: Mapped["User"] = relationship(back_populates="notifications")
     appointment: Mapped["Appointment | None"] = relationship(back_populates="notifications")
 
-# API KEY TABLE
 
 class APIKey(Base):
     __tablename__ = "api_keys"
@@ -176,8 +160,6 @@ class APIKey(Base):
     # API KEY RELATIONSHIP
     user: Mapped["User"] = relationship(back_populates="api_keys")
 
-# USER SESSION TABLE
-
 class UserSession(Base):
     __tablename__ = "user_sessions"
 
@@ -189,8 +171,6 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     # USER SESSION RELATIONSHIP
     user: Mapped["User"] = relationship(back_populates="sessions")
-
-# CREATE TABLES
 
 async def create_tables():
     async with engine.begin() as connection:
@@ -204,14 +184,12 @@ async def create_tables():
 async def create_admin():
     async with SessionLocal() as session:
 
-        # Check if an Admin already exists
         statement = select(User).where(User.role == "admin")
         existing_admin = await session.scalar(statement)
 
         if existing_admin:
             return
 
-        # Get Admin information from .env
         admin_name = os.getenv("ADMIN_FULL_NAME")
         admin_email = os.getenv("ADMIN_EMAIL")
         admin_password = os.getenv("ADMIN_PASSWORD")
@@ -220,14 +198,12 @@ async def create_admin():
         if not admin_name or not admin_email or not admin_password:
             raise ValueError("Admin credentials are missing from .env")
 
-        # Prevent using an email already assigned to another account
         statement = select(User).where(User.email == admin_email)
         existing_user = await session.scalar(statement)
 
         if existing_user:
             raise ValueError("Admin email is already used by another account")
 
-        # Create the Admin account
         admin = User(
             full_name=admin_name,
             email=admin_email,
@@ -240,7 +216,6 @@ async def create_admin():
         await session.commit()
 
         print("ADMIN ACCOUNT CREATED SUCCESSFULLY!")
-# DATABASE DEPENDENCY
 
 async def get_db():
 
@@ -248,17 +223,12 @@ async def get_db():
 
         yield session
 
-
-# GET ALL USERS
-
 async def get_users():
     async with SessionLocal() as session:
         statement = select(User)
         users = await session.scalars(statement)
         return users.all()
 
-
-# GET USER BY ID
 
 async def get_user(user_id):
     async with SessionLocal() as session:
@@ -272,8 +242,6 @@ async def get_user(user_id):
             return None
 
         return user
-
-# INSERT USER
 
 async def insert_user(full_name, email, password):
     async with SessionLocal() as session:
@@ -296,7 +264,6 @@ async def insert_user(full_name, email, password):
             await session.rollback()
             raise
 
-# UPDATE USER
 async def update_user(
     user_id,
     full_name=None,
@@ -330,7 +297,6 @@ async def update_user(
         except IntegrityError:
             await session.rollback()
             raise
-# DELETE USER
 
 async def delete_user(user_id):
     async with SessionLocal() as session:
@@ -341,7 +307,6 @@ async def delete_user(user_id):
         await session.commit()
         return True
 
-# INSERT SERVICE
 
 async def insert_service(name, description=None):
     async with SessionLocal() as session:
@@ -361,7 +326,6 @@ async def insert_service(name, description=None):
             await session.rollback()
             raise
 
-# GET ALL SERVICES
 
 async def get_services():
     async with SessionLocal() as session:
@@ -370,7 +334,6 @@ async def get_services():
 
         return services.all()
 
-    # GET SERVICE BY ID
 
 async def get_service(service_id):
     async with SessionLocal() as session:
@@ -383,7 +346,6 @@ async def get_service(service_id):
 
         return service
 
-# UPDATE SERVICE
 
 async def update_service(
     service_id,
@@ -413,7 +375,6 @@ async def update_service(
             await session.rollback()
             raise
 
-# DELETE SERVICE
 async def delete_service(service_id):
     async with SessionLocal() as session:
         service = await session.get(Service, service_id)
@@ -429,7 +390,6 @@ async def delete_service(service_id):
             await session.rollback()
             raise
 
-# INSERT SCHEDULE
 async def insert_schedule(
     official_id,
     schedule_date,
@@ -454,7 +414,6 @@ async def insert_schedule(
         await session.refresh(schedule)
         return schedule
 
-# GET ALL SCHEDULES
 async def get_schedules():
     async with SessionLocal() as session:
         statement = select(Schedule)
@@ -462,7 +421,6 @@ async def get_schedules():
 
         return schedules.all()
 
-# GET SCHEDULE BY ID
 async def get_schedule(schedule_id):
     async with SessionLocal() as session:
         statement = select(Schedule).where(
@@ -473,8 +431,6 @@ async def get_schedule(schedule_id):
             return None
 
         return schedule
-
-# UPDATE SCHEDULE
 
 async def update_schedule(
     schedule_id,
@@ -504,7 +460,6 @@ async def update_schedule(
 
         return schedule
 
- # DELETE SCHEDULE
 
 async def delete_schedule(schedule_id):
     async with SessionLocal() as session:
@@ -520,8 +475,6 @@ async def delete_schedule(schedule_id):
             await session.rollback()
             raise
 
-# INSERT APPOINTMENT
-
 async def insert_appointment(
     resident_id,
     service_id,
@@ -530,28 +483,24 @@ async def insert_appointment(
 ):
 
     async with SessionLocal() as session:
-        # CHECK RESIDENT
+       
         resident = await session.get(User, resident_id)
         if resident is None or resident.role != "resident":
             return "RESIDENT_NOT_FOUND"
         if not resident.is_active:
             return "RESIDENT_INACTIVE"
 
-
-        # CHECK SERVICE
         service = await session.get(Service, service_id)
         if service is None or not service.is_active:
             return "SERVICE_NOT_FOUND"
 
 
-        # CHECK SCHEDULE
         schedule = await session.get(Schedule, schedule_id)
         if schedule is None:
             return "SCHEDULE_NOT_FOUND"
         if not schedule.is_available:
             return "SCHEDULE_NOT_AVAILABLE"
 
-        # CHECK APPOINTMENT CAPACITY
         statement = select(func.count()).select_from(
             Appointment
         ).where(
@@ -562,7 +511,6 @@ async def insert_appointment(
         if appointment_count >= schedule.max_appointments:
             return "SCHEDULE_FULL"
 
-        # CREATE APPOINTMENT
         appointment = Appointment(
             resident_id=resident_id,
             service_id=service_id,
@@ -577,7 +525,6 @@ async def insert_appointment(
         await session.refresh(appointment)
         return appointment
 
-    # GET ALL APPOINTMENTS
 async def get_appointments():
     async with SessionLocal() as session:
         statement = select(Appointment)
@@ -585,7 +532,6 @@ async def get_appointments():
 
         return appointments.all()
 
-# GET APPOINTMENT BY ID
 async def get_appointment(appointment_id):
     async with SessionLocal() as session:
         statement = select(Appointment).where(
@@ -597,7 +543,6 @@ async def get_appointment(appointment_id):
         
         return appointment
 
-   # UPDATE APPOINTMENT
 async def update_appointment(appointment_id, status=None, remarks=None):
     async with SessionLocal() as session:
         appointment = await session.get(Appointment, appointment_id)
@@ -615,7 +560,6 @@ async def update_appointment(appointment_id, status=None, remarks=None):
         await session.refresh(appointment)
 
         return appointment
-# DELETE APPOINTMENT
 async def delete_appointment(appointment_id):
     async with SessionLocal() as session:
         appointment = await session.get(Appointment, appointment_id)
@@ -628,18 +572,16 @@ async def delete_appointment(appointment_id):
 
         return True
     
-    # INSERT NOTIFICATION
 async def insert_notification(
     user_id,
     message,
     appointment_id=None
 ):
     async with SessionLocal() as session:
-        # CHECK USER
         user = await session.get(User, user_id)
         if user is None:
             return "USER_NOT_FOUND"
-        # CHECK APPOINTMENT
+        
         if appointment_id is not None:
             appointment = await session.get(
                 Appointment, appointment_id
@@ -659,7 +601,7 @@ async def insert_notification(
 
         return notification
 
-    # GET ALL NOTIFICATIONS
+   
 async def get_notifications():
     async with SessionLocal() as session:
         statement = select(Notification)
@@ -667,7 +609,6 @@ async def get_notifications():
 
         return notifications.all()
 
-    # GET NOTIFICATION BY ID
 async def get_notification(notification_id):
     async with SessionLocal() as session:
         statement = select(Notification).where(
@@ -679,7 +620,6 @@ async def get_notification(notification_id):
 
         return notification
 
-# UPDATE NOTIFICATION
 async def update_notification(
     notification_id,
     message=None,
@@ -700,7 +640,7 @@ async def update_notification(
 
         return notification
 
-    # DELETE NOTIFICATION
+  
 async def delete_notification(notification_id):
     async with SessionLocal() as session:
         notification = await session.get(
@@ -713,21 +653,19 @@ async def delete_notification(notification_id):
 
         return True
 
-    # INSERT API KEY
 
+ 
 async def insert_api_key(user_id, key_name):
     async with SessionLocal() as session:
-        # CHECK USER
+
+       
         user = await session.get(User, user_id)
         if user is None:
             return "USER_NOT_FOUND"
-        # GENERATE API KEY
         api_key = secrets.token_urlsafe(32)
-        # HASH API KEY BEFORE SAVING
         key_hash = hashlib.sha256(
             api_key.encode()
         ).hexdigest()
-        # CREATE API KEY RECORD
         new_key = APIKey(
             user_id=user_id,
             key_name=key_name,
@@ -737,21 +675,19 @@ async def insert_api_key(user_id, key_name):
         session.add(new_key)
         await session.commit()
         await session.refresh(new_key)
-        # RETURN RAW KEY ONLY ONCE
+     
         return {
             "id": new_key.id,
             "key_name": new_key.key_name,
             "api_key": api_key
         }
 
-    # GET ALL API KEYS
 async def get_api_keys():
     async with SessionLocal() as session:
         statement = select(APIKey)
         api_keys = await session.scalars(statement)
         return api_keys.all()
 
-    # GET API KEY BY ID
 async def get_api_key(api_key_id):
     async with SessionLocal() as session:
         statement = select(APIKey).where(
@@ -782,7 +718,6 @@ async def update_api_key(
 
         return api_key
 
-    # DELETE API KEY
 
 async def delete_api_key(api_key_id):
     async with SessionLocal() as session:
@@ -793,7 +728,7 @@ async def delete_api_key(api_key_id):
         await session.delete(api_key)
         await session.commit()
         return True
-# RUN TABLE CREATION DIRECTLY
+
 
 if __name__ == "__main__":
 
