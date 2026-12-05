@@ -24,8 +24,6 @@ router = APIRouter(
     tags=["Users"]
 )
 
-
-# GET ALL USERS - SEARCH, FILTER, PAGINATION
 @router.get("", response_model=UserListResponse)
 async def get_all_users(
     skip: int = Query(0, ge=0),
@@ -61,7 +59,7 @@ async def get_all_users(
     total = await db.scalar(count_statement)
 
     result = await db.scalars(
-        statement.order_by(UserModel.id).offset(skip).limit(limit)
+         statement.order_by(UserModel.id.desc()).offset(skip).limit(limit)
     )
 
     users = result.all()
@@ -76,8 +74,6 @@ async def get_all_users(
         ]
     }
 
-
-# CREATE USER
 
 @router.post("", status_code=201)
 async def create_user(user: User):
@@ -101,7 +97,7 @@ async def create_user(user: User):
         )
 
 
-# GET USER BY ID - ADMIN ONLY
+
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user_by_id(
     user_id: int,
@@ -118,8 +114,6 @@ async def get_user_by_id(
 
     return UserResponse.model_validate(user)
 
-
-# UPDATE USER - ADMIN ONLY
 
 @router.put("/{user_id}")
 async def edit_user(
@@ -154,8 +148,6 @@ async def edit_user(
             detail="Email already exists"
         )
 
-
-# DELETE USER - ADMIN ONLY
 
 @router.delete("/{user_id}")
 async def remove_user(
